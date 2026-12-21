@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.y1-bit.window-switcher",
   "name": "Alt-Tab Live Previews",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Y1-Bit",
   "license": "MIT",
   "description": "Alt+Tab window switcher with live window previews, in your theme's colors",

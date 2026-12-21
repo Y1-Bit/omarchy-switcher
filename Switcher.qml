@@ -31,7 +31,7 @@ Item {
   property bool unlocked: false
   readonly property string shellCommand: Quickshell.env("OMARCHY_PATH") + "/bin/omarchy-shell"
 
-  readonly property int previewHeight: Style.space(150)
+  readonly property int previewHeight: Style.space(220)
   readonly property int headerHeight: Style.space(24)
   readonly property int cellPadding: Style.space(8)
   readonly property var borderSpec: Border.surfaceSpec("menu", "border", Commons.Color.menu.border, Math.max(1, Style.space(2)))
@@ -44,7 +44,7 @@ Item {
   }
 
   function previewWidthFor(w) {
-    return Math.max(Style.space(120), Math.min(Style.space(320), Math.round(root.previewHeight * w.width / w.height)))
+    return Math.max(Style.space(120), Math.min(Style.space(470), Math.round(root.previewHeight * w.width / w.height)))
   }
 
   // A Flow cannot size itself to its content and wrap at once, so the row width is summed here.
@@ -293,7 +293,7 @@ Item {
               text: cell.modelData.title
               color: cell.selected ? Commons.Color.menu.selectedText : Commons.Color.menu.text
               font.family: Style.font.menuFamily
-              font.pixelSize: Style.font.body
+              font.pixelSize: Style.font.body + 2
               elide: Text.ElideRight
             }
 
@@ -313,11 +313,16 @@ Item {
                 id: view
                 anchors.centerIn: parent
                 readonly property real fit: Math.min(parent.width / cell.modelData.width, parent.height / cell.modelData.height)
-                width: cell.modelData.width * fit
-                height: cell.modelData.height * fit
+                width: Math.round(cell.modelData.width * fit)
+                height: Math.round(cell.modelData.height * fit)
                 captureSource: root.opened && root.unlocked && cell.modelData.toplevel ? cell.modelData.toplevel.wayland : null
                 live: true
                 paintCursor: false
+                // Downscaling a full-size window in one bilinear step drops pixels; mipmaps keep small text legible.
+                layer.enabled: true
+                layer.mipmap: true
+                layer.smooth: true
+                layer.textureSize: Qt.size(cell.modelData.width, cell.modelData.height)
               }
             }
 
