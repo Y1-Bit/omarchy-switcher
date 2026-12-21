@@ -400,10 +400,11 @@ Item {
                 anchors.right: parent.right
                 anchors.rightMargin: root.cellPadding
                 anchors.verticalCenter: icon.verticalCenter
-                text: cell.modelData.minimized ? "\u{F05B0}" : ""
+                text: cell.modelData.minimized ? "−" : ""
                 color: cell.selected ? Commons.Color.menu.selectedText : Commons.Color.menu.text
                 font.family: Style.font.menuFamily
                 font.pixelSize: Style.font.title
+                font.bold: true
               }
 
               // Letterbox box: the live capture keeps the window's own aspect.
