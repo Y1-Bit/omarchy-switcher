@@ -72,6 +72,10 @@ Windows on special workspaces (scratchpads) are left out of the list.
 
 Omarchy 4.6 or later with Hyprland. No other dependencies.
 
+The switcher asks Omarchy's own lock screen whether the session is locked,
+and stays closed whenever the answer is anything but "unlocked". With a
+different lock screen it will not open.
+
 ## Remove
 
 ```bash

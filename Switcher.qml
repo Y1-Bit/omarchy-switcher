@@ -24,6 +24,12 @@ Item {
   // [{ address, title, appId, width, height, toplevel }] most recent first.
   property var windows: []
 
+  // Previews are window contents, so they exist only while the lock service has
+  // just answered "false". Any other answer, or none, counts as locked. The
+  // shell's own sessionLocked is not used: third-party overlays always read false.
+  property bool unlocked: false
+  readonly property string shellCommand: Quickshell.env("OMARCHY_PATH") + "/bin/omarchy-shell"
+
   readonly property int previewHeight: Style.space(150)
   readonly property int headerHeight: Style.space(24)
   readonly property int cellPadding: Style.space(8)
@@ -82,9 +88,14 @@ Item {
   }
 
   function load(text) {
+    // A reply that arrives after closing belongs to a finished session.
+    if (!root.opened) return
+    // First line is the lock service's answer, the rest is the window list.
+    var split = String(text).indexOf("\n")
+    if (split < 0 || text.slice(0, split).trim() !== "false") { root.close(); return }
     var list = []
     try {
-      list = root.ordered(JSON.parse(text)).map(function(c) {
+      list = root.ordered(JSON.parse(text.slice(split + 1))).map(function(c) {
         return {
           address: String(c.address),
           title: String(c.title || c.class || ""),
@@ -97,14 +108,27 @@ Item {
     } catch (e) { console.warn("switcher: bad hyprctl output", e) }
     root.windows = list
     root.selectedIndex = root.wrap(root.pendingSteps, list.length)
+    root.unlocked = true
     root.loaded = true
     // With nothing to show, close rather than hold the keyboard behind an empty overlay.
-    if (root.commitPending || list.length === 0) root.commit()
+    if (root.commitPending || list.length === 0) root.activate()
+  }
+
+  // Runs on every lock re-check while open: close on lock, and only switch
+  // windows right after a fresh "unlocked" answer.
+  function lockChecked(text) {
+    if (!root.opened) return
+    if (String(text).trim() !== "false") { root.close(); return }
+    if (root.commitPending) root.activate()
   }
 
   function commit() {
     if (!root.opened) return
-    if (!root.loaded) { root.commitPending = true; return }
+    root.commitPending = true
+    if (root.loaded) lockCheck.running = true
+  }
+
+  function activate() {
     var picked = root.windows[root.selectedIndex]
     root.close()
     if (!picked) return
@@ -114,12 +138,35 @@ Item {
   }
 
   function open(payloadJson) { root.step(1) }
-  function close() { root.opened = false }
+  // Closing drops the window list too, so no capture outlives the overlay.
+  function close() {
+    root.opened = false
+    root.unlocked = false
+    root.loaded = false
+    root.commitPending = false
+    root.pendingSteps = 0
+    root.windows = []
+    clients.running = false
+  }
 
   Process {
     id: clients
-    command: ["hyprctl", "clients", "-j"]
+    command: ["sh", "-c", "\"$1\" lock isLocked && hyprctl clients -j", "sh", root.shellCommand]
     stdout: StdioCollector { onStreamFinished: root.load(text) }
+  }
+
+  Process {
+    id: lockCheck
+    command: [root.shellCommand, "lock", "isLocked"]
+    stdout: StdioCollector { onStreamFinished: root.lockChecked(text) }
+  }
+
+  // The lock service has no change signal a plugin can subscribe to, so ask while open.
+  Timer {
+    interval: 250
+    repeat: true
+    running: root.opened && root.loaded
+    onTriggered: lockCheck.running = true
   }
 
   // If the window list never arrives, give the keyboard back instead of waiting forever.
@@ -151,7 +198,7 @@ Item {
 
   OverlayWindow {
     id: panel
-    shown: root.opened
+    shown: root.opened && root.unlocked
     WlrLayershell.namespace: "omarchy-switcher"
 
     MouseArea { anchors.fill: parent; onClicked: root.close() }
@@ -252,7 +299,7 @@ Item {
                 readonly property real fit: Math.min(parent.width / cell.modelData.width, parent.height / cell.modelData.height)
                 width: cell.modelData.width * fit
                 height: cell.modelData.height * fit
-                captureSource: root.opened && cell.modelData.toplevel ? cell.modelData.toplevel.wayland : null
+                captureSource: root.opened && root.unlocked && cell.modelData.toplevel ? cell.modelData.toplevel.wayland : null
                 live: true
                 paintCursor: false
               }
