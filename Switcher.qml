@@ -21,7 +21,7 @@ Item {
   property bool commitPending: false
   property int pendingSteps: 0
   property int selectedIndex: 0
-  // [{ address, title, appId, width, height, toplevel }] most recent first.
+  // [{ address, title, appId, width, height, minimized, toplevel }] most recent first.
   property var windows: []
 
   // Previews are window contents, so they exist only on a short lease that the
@@ -31,29 +31,62 @@ Item {
   property bool unlocked: false
   readonly property string shellCommand: Quickshell.env("OMARCHY_PATH") + "/bin/omarchy-shell"
 
-  readonly property int previewHeight: Style.space(220)
+  // Tiles shrink from the first height to the second before they wrap into rows.
+  readonly property int maxPreviewHeight: Style.space(220)
+  readonly property int minPreviewHeight: Style.space(120)
+  readonly property int maxRows: 2
   // Bounds GPU memory: windows past this many (in recency order) show their icon, not a live capture.
   readonly property int maxPreviews: 12
-  readonly property int headerHeight: Style.space(24)
+  // Where omarchy-hyprland-window-minimize puts windows.
+  readonly property string minimizedWorkspace: "special:minimized"
   readonly property int cellPadding: Style.space(8)
   readonly property var borderSpec: Border.surfaceSpec("menu", "border", Commons.Color.menu.border, Math.max(1, Style.space(2)))
 
-  // Pure: order clients by focus history, skipping unmapped and special-workspace ones.
+  // The card stays within 80% of the screen's width and 60% of its height.
+  readonly property var layout: layoutFor(windows,
+    panel.width * 0.8 - card.contentLeftInset - card.contentRightInset,
+    panel.height * 0.6 - card.contentTopInset - card.contentBottomInset)
+  // The first row in view: the rows scroll once the selection is past the last one that shows.
+  readonly property int topRow: Math.max(0, (layout.rowOf[selectedIndex] || 0) - layout.shownRows + 1)
+
+  // Pure: order clients by focus history, skipping unmapped ones and special workspaces other than the minimized one.
   function ordered(clients) {
     return clients.filter(function(c) {
-      return c.mapped !== false && !(c.workspace && String(c.workspace.name).indexOf("special") === 0)
+      var workspace = String(c.workspace ? c.workspace.name : "")
+      return c.mapped !== false && (workspace.indexOf("special") !== 0 || workspace === root.minimizedWorkspace)
     }).sort(function(a, b) { return a.focusHistoryID - b.focusHistoryID })
   }
 
-  function previewWidthFor(w) {
-    return Math.max(Style.space(120), Math.min(Style.space(470), Math.round(root.previewHeight * w.width / w.height)))
+  // Tile measures at a preview height. The header and title shrink less than the preview, to stay readable.
+  function tileScale(height) { return (height - root.minPreviewHeight) / (root.maxPreviewHeight - root.minPreviewHeight) }
+  function headerHeightFor(height) { return Style.space(20 + 4 * root.tileScale(height)) }
+  function cellHeightFor(height) { return root.headerHeightFor(height) + height + root.cellPadding * 3 }
+  function previewWidthFor(w, height) {
+    var widest = Style.space(470) * height / root.maxPreviewHeight
+    return Math.round(Math.max(Style.space(120), Math.min(widest, height * w.width / w.height)))
   }
 
-  // A Flow cannot size itself to its content and wrap at once, so the row width is summed here.
-  readonly property real rowWidth: {
-    var gap = Style.spacing.md, total = 0
-    for (var i = 0; i < windows.length; i++) total += previewWidthFor(windows[i]) + cellPadding * 2 + (i ? gap : 0)
-    return total
+  // Pure: the largest preview height that keeps all tiles in one row of the
+  // given size; at the smallest height they wrap, breaking where the Flow does.
+  function layoutFor(list, maxWidth, maxHeight) {
+    var gap = Style.spacing.md, height = root.maxPreviewHeight + 1, total
+    do {
+      height--
+      total = -gap
+      for (var i = 0; i < list.length; i++) total += root.previewWidthFor(list[i], height) + root.cellPadding * 2 + gap
+    } while (height > root.minPreviewHeight && (total > maxWidth || root.cellHeightFor(height) > maxHeight))
+
+    var rowOf = [], row = 0, x = 0, width = 0
+    for (var j = 0; j < list.length; j++) {
+      var cell = root.previewWidthFor(list[j], height) + root.cellPadding * 2
+      if (x > 0 && x + gap + cell > maxWidth) { row++; x = 0 }
+      x += (x > 0 ? gap : 0) + cell
+      width = Math.max(width, x)
+      rowOf.push(row)
+    }
+    var fitting = Math.floor((maxHeight + gap) / (root.cellHeightFor(height) + gap))
+    return { previewHeight: height, width: width, rowOf: rowOf, rows: row + 1,
+      shownRows: Math.max(1, Math.min(row + 1, root.maxRows, fitting)) }
   }
 
   function wrap(index, count) {
@@ -105,6 +138,7 @@ Item {
           appId: String(c.class || ""),
           width: Math.max(1, c.size[0]),
           height: Math.max(1, c.size[1]),
+          minimized: !!c.workspace && c.workspace.name === root.minimizedWorkspace,
           toplevel: root.toplevelFor(c.address)
         }
       })
@@ -140,9 +174,36 @@ Item {
     var picked = root.windows[root.selectedIndex]
     root.close()
     if (!picked) return
-    if (picked.toplevel && picked.toplevel.wayland) picked.toplevel.wayland.activate()
+    if (picked.minimized) root.restore(picked.address)
+    else if (picked.toplevel && picked.toplevel.wayland) picked.toplevel.wayland.activate()
     // The address goes into a Lua expression, so only a plain hex one may pass.
     else if (/^0x[0-9a-f]+$/.test(picked.address)) Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.focus({ window = \"address:" + picked.address + "\" })"])
+  }
+
+  // Pure: the dock's steps for a minimized window: back to the given workspace
+  // without animating in, focused, on top; then animations on again. Both
+  // values go into Lua expressions, so anything but a plain address and a
+  // regular workspace id gives null.
+  function restoreCommands(address, workspace) {
+    if (!/^0x[0-9a-f]+$/.test(address) || !Number.isInteger(workspace) || workspace < 1) return null
+    var target = "window = \"address:" + address + "\""
+    return {
+      restore: [
+        "hl.dsp.window.set_prop({ prop = \"no_anim\", value = \"1\", " + target + " })",
+        "hl.dsp.window.move({ workspace = \"" + workspace + "\", " + target + " })",
+        "hl.dsp.focus({ " + target + " })",
+        "hl.dsp.window.alter_zorder({ mode = \"top\", " + target + " })"
+      ].map(function(d) { return "dispatch " + d }).join(" ; "),
+      settle: "hl.dsp.window.set_prop({ prop = \"no_anim\", value = \"unset\", " + target + " })"
+    }
+  }
+
+  // A process of its own rather than Hyprland.dispatch: it reaches Hyprland after
+  // the closing overlay has let go of the keyboard, and outlives a shell restart.
+  function restore(address) {
+    var monitor = Hyprland.focusedMonitor
+    var commands = root.restoreCommands(address, monitor && monitor.activeWorkspace ? monitor.activeWorkspace.id : -1)
+    if (commands) Quickshell.execDetached(["sh", "-c", "hyprctl --batch \"$1\"; sleep 0.4; hyprctl dispatch \"$2\"", "sh", commands.restore, commands.settle])
   }
 
   function open(payloadJson) { root.step(1) }
@@ -203,15 +264,35 @@ Item {
   }
 
   Component.onCompleted: {
-    // Self-check of the ordering and wrap logic.
+    // Self-check of the ordering, wrap, layout and restore logic.
     var o = root.ordered([
       { address: "b", focusHistoryID: 1, workspace: { name: "1" } },
-      { address: "s", focusHistoryID: 0, workspace: { name: "special:minimized" } },
+      { address: "m", focusHistoryID: 3, workspace: { name: "special:minimized" } },
+      { address: "s", focusHistoryID: 0, workspace: { name: "special:scratchpad" } },
       { address: "a", focusHistoryID: 0, workspace: { name: "2" } },
       { address: "u", focusHistoryID: 2, mapped: false, workspace: { name: "1" } }
     ])
-    console.assert(o.length === 2 && o[0].address === "a" && o[1].address === "b", "switcher: ordering")
+    console.assert(o.map(function(c) { return c.address }).join() === "a,b,m", "switcher: ordering")
     console.assert(root.wrap(-1, 3) === 2 && root.wrap(3, 3) === 0 && root.wrap(1, 0) === 0, "switcher: wrap")
+
+    var many = [], low = root.minPreviewHeight, cell = root.cellHeightFor(low)
+    for (var i = 0; i < 40; i++) many.push({ width: 1600, height: 900 })
+    var tenWide = root.layoutFor(many.slice(0, 10), 1e6, 1e6).width / 2
+    var one = root.layoutFor(many.slice(0, 1), 1e6, 1e6)
+    console.assert(one.previewHeight === root.maxPreviewHeight && one.rows === 1 && one.shownRows === 1, "switcher: full-size row")
+    var shrunk = root.layoutFor(many.slice(0, 10), tenWide * 1.5, 1e6)
+    console.assert(shrunk.rows === 1 && shrunk.previewHeight > low && shrunk.previewHeight < root.maxPreviewHeight
+      && shrunk.width <= tenWide * 1.5, "switcher: shrink before wrapping")
+    var wrapped = root.layoutFor(many, tenWide, 1e6)
+    console.assert(wrapped.previewHeight === low && wrapped.rows > 2 && wrapped.shownRows === 2 && wrapped.rowOf[0] === 0
+      && wrapped.rowOf[39] === wrapped.rows - 1 && wrapped.width <= tenWide, "switcher: wrap at the smallest size")
+    console.assert(root.layoutFor(many, tenWide, cell).shownRows === 1, "switcher: height limit")
+    console.assert(root.layoutFor([], 100, 100).rows === 1, "switcher: empty layout")
+
+    var commands = root.restoreCommands("0x5f", 3)
+    console.assert(commands.restore.split(" ; ").length === 4 && commands.restore.indexOf("workspace = \"3\"") > 0, "switcher: restore")
+    console.assert(!root.restoreCommands("0x5f\"", 3) && !root.restoreCommands("0x5f", -98)
+      && !root.restoreCommands("0x5f", "3"), "switcher: restore validation")
   }
 
   OverlayWindow {
@@ -238,8 +319,8 @@ Item {
       id: card
       visible: root.loaded && root.windows.length > 0
       anchors.centerIn: parent
-      width: flow.width + contentLeftInset + contentRightInset
-      height: flow.height + contentTopInset + contentBottomInset
+      width: rows.width + contentLeftInset + contentRightInset
+      height: rows.height + contentTopInset + contentBottomInset
       radius: Style.cornerRadius
       color: Commons.Color.menu.background
       borderSpec: root.borderSpec
@@ -247,108 +328,148 @@ Item {
 
       MouseArea { anchors.fill: parent; onClicked: {} }
 
-      Flow {
-        id: flow
+      // The rows in view; any others wait above and below, scrolled to by the selection.
+      Item {
+        id: rows
+        readonly property real rowStep: root.cellHeightFor(root.layout.previewHeight) + flow.spacing
         x: card.contentLeftInset
         y: card.contentTopInset
-        // Wrap into rows once the row would not fit the screen.
-        width: Math.min(root.rowWidth, panel.width - Style.gapsOut * 4 - card.contentLeftInset - card.contentRightInset)
-        spacing: Style.spacing.md
+        width: root.layout.width
+        height: rowStep * root.layout.shownRows - flow.spacing
+        clip: true
 
-        Repeater {
-          model: root.windows
+        Flow {
+          id: flow
+          y: -root.topRow * rows.rowStep
+          width: parent.width
+          spacing: Style.spacing.md
 
-          delegate: Rectangle {
-            id: cell
-            required property int index
-            required property var modelData
+          Repeater {
+            model: root.windows
 
-            readonly property bool selected: index === root.selectedIndex
-            readonly property bool live: index < root.maxPreviews
-            readonly property int previewWidth: root.previewWidthFor(modelData)
+            delegate: Rectangle {
+              id: cell
+              required property int index
+              required property var modelData
 
-            width: previewWidth + root.cellPadding * 2
-            height: root.headerHeight + root.previewHeight + root.cellPadding * 3
-            radius: Style.cornerRadius
-            color: selected ? Commons.Color.menu.selectedBackground : "transparent"
-            border.width: Math.max(1, Style.space(2))
-            border.color: selected ? Commons.Color.menu.selectedText : "transparent"
+              readonly property bool selected: index === root.selectedIndex
+              readonly property bool live: index < root.maxPreviews
+              // A minimized window whose capture gives nothing shows its icon too.
+              readonly property bool showIcon: !live || (modelData.minimized && !view.hasContent)
+              readonly property int previewHeight: root.layout.previewHeight
+              readonly property int previewWidth: root.previewWidthFor(modelData, previewHeight)
+              readonly property int headerHeight: root.headerHeightFor(previewHeight)
 
-            Image {
-              id: icon
-              x: root.cellPadding
-              y: root.cellPadding
-              width: root.headerHeight
-              height: root.headerHeight
-              sourceSize.width: width
-              sourceSize.height: height
-              source: root.iconFor(cell.modelData.appId)
-              asynchronous: true
-            }
+              width: previewWidth + root.cellPadding * 2
+              height: root.cellHeightFor(previewHeight)
+              radius: Style.cornerRadius
+              color: selected ? Commons.Color.menu.selectedBackground : "transparent"
+              border.width: Math.max(1, Style.space(2))
+              border.color: selected ? Commons.Color.menu.selectedText : "transparent"
 
-            Text {
-              textFormat: Text.PlainText
-              anchors.left: icon.right
-              anchors.leftMargin: Style.space(6)
-              anchors.right: parent.right
-              anchors.rightMargin: root.cellPadding
-              anchors.verticalCenter: icon.verticalCenter
-              text: cell.modelData.title
-              color: cell.selected ? Commons.Color.menu.selectedText : Commons.Color.menu.text
-              font.family: Style.font.menuFamily
-              font.pixelSize: Style.font.body + 2
-              elide: Text.ElideRight
-            }
-
-            // Letterbox box: the live capture keeps the window's own aspect.
-            Item {
-              x: root.cellPadding
-              y: root.headerHeight + root.cellPadding * 2
-              width: cell.previewWidth
-              height: root.previewHeight
-              // The capture writes its own alpha; a layer keeps it from punching through the card.
-              layer.enabled: true
-
-              // Opaque backing, so a translucent window does not show the desktop through.
-              Rectangle { anchors.fill: view; color: Commons.Color.background }
-
-              ScreencopyView {
-                id: view
-                anchors.centerIn: parent
-                readonly property real fit: Math.min(parent.width / cell.modelData.width, parent.height / cell.modelData.height)
-                width: Math.round(cell.modelData.width * fit)
-                height: Math.round(cell.modelData.height * fit)
-                captureSource: root.opened && root.unlocked && cell.live && cell.modelData.toplevel ? cell.modelData.toplevel.wayland : null
-                live: true
-                paintCursor: false
-                visible: cell.live
-                // Downscaling a full-size window in one bilinear step drops pixels; mipmaps keep small text legible.
-                // The texture is capped at three times the tile, never the full window.
-                layer.enabled: cell.live
-                layer.mipmap: true
-                layer.smooth: true
-                layer.textureSize: Qt.size(Math.min(cell.modelData.width, width * 3), Math.min(cell.modelData.height, height * 3))
+              Image {
+                id: icon
+                x: root.cellPadding
+                y: root.cellPadding
+                width: cell.headerHeight
+                height: cell.headerHeight
+                sourceSize.width: width
+                sourceSize.height: height
+                source: root.iconFor(cell.modelData.appId)
+                asynchronous: true
               }
-            }
 
-            Image {
-              visible: !cell.live
-              anchors.centerIn: view.parent
-              width: Style.space(64)
-              height: width
-              sourceSize.width: width
-              sourceSize.height: height
-              source: cell.live ? "" : root.iconFor(cell.modelData.appId)
-              asynchronous: true
-            }
+              Text {
+                textFormat: Text.PlainText
+                anchors.left: icon.right
+                anchors.leftMargin: Style.space(6)
+                anchors.right: badge.left
+                anchors.rightMargin: cell.modelData.minimized ? Style.space(6) : 0
+                anchors.verticalCenter: icon.verticalCenter
+                text: cell.modelData.title
+                color: cell.selected ? Commons.Color.menu.selectedText : Commons.Color.menu.text
+                font.family: Style.font.menuFamily
+                font.pixelSize: Style.font.body + Math.round(2 * root.tileScale(cell.previewHeight))
+                elide: Text.ElideRight
+              }
 
-            MouseArea {
-              anchors.fill: parent
-              cursorShape: Qt.PointingHandCursor
-              onClicked: { root.selectedIndex = cell.index; root.commit() }
+              // Marks a minimized window, together with the dimmed preview.
+              Text {
+                id: badge
+                textFormat: Text.PlainText
+                anchors.right: parent.right
+                anchors.rightMargin: root.cellPadding
+                anchors.verticalCenter: icon.verticalCenter
+                text: cell.modelData.minimized ? "\u{F05B0}" : ""
+                color: cell.selected ? Commons.Color.menu.selectedText : Commons.Color.menu.text
+                font.family: Style.font.menuFamily
+                font.pixelSize: Style.font.title
+              }
+
+              // Letterbox box: the live capture keeps the window's own aspect.
+              Item {
+                x: root.cellPadding
+                y: cell.headerHeight + root.cellPadding * 2
+                width: cell.previewWidth
+                height: cell.previewHeight
+                opacity: cell.modelData.minimized ? 0.5 : 1
+                // The capture writes its own alpha; a layer keeps it from punching through the card.
+                layer.enabled: true
+
+                // Opaque backing, so a translucent window does not show the desktop through.
+                Rectangle { anchors.fill: view; color: Commons.Color.background }
+
+                ScreencopyView {
+                  id: view
+                  anchors.centerIn: parent
+                  readonly property real fit: Math.min(parent.width / cell.modelData.width, parent.height / cell.modelData.height)
+                  width: Math.round(cell.modelData.width * fit)
+                  height: Math.round(cell.modelData.height * fit)
+                  captureSource: root.opened && root.unlocked && cell.live && cell.modelData.toplevel ? cell.modelData.toplevel.wayland : null
+                  live: true
+                  paintCursor: false
+                  visible: cell.live
+                  // Downscaling a full-size window in one bilinear step drops pixels; mipmaps keep small text legible.
+                  // The texture is capped at three times the tile, never the full window.
+                  layer.enabled: cell.live
+                  layer.mipmap: true
+                  layer.smooth: true
+                  layer.textureSize: Qt.size(Math.min(cell.modelData.width, width * 3), Math.min(cell.modelData.height, height * 3))
+                }
+              }
+
+              Image {
+                visible: cell.showIcon
+                opacity: view.parent.opacity
+                anchors.centerIn: view.parent
+                width: Style.space(64)
+                height: width
+                sourceSize.width: width
+                sourceSize.height: height
+                source: !cell.showIcon ? "" : root.iconFor(cell.modelData.appId)
+                asynchronous: true
+              }
+
+              MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: { root.selectedIndex = cell.index; root.commit() }
+              }
             }
           }
         }
+      }
+
+      // Shows that there are more rows, and which ones are in view.
+      Rectangle {
+        visible: root.layout.rows > root.layout.shownRows
+        anchors.right: parent.right
+        anchors.rightMargin: Math.round((card.contentRightInset - width) / 2)
+        y: rows.y + rows.height * root.topRow / root.layout.rows
+        width: Style.space(4)
+        height: rows.height * root.layout.shownRows / root.layout.rows
+        radius: width / 2
+        color: Commons.Color.menu.selectedText
       }
     }
   }

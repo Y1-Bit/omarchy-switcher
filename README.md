@@ -10,7 +10,7 @@ hold `Alt`, press `Tab`, see a live preview of every window, let go to switch.
 - Live previews of the windows themselves, not just icons
 - Most recently used order, left to right; a quick tap flips between your last two windows
 - Follows your Omarchy theme: colors, font and corners, live
-- Windows from every workspace and monitor
+- Windows from every workspace and monitor, minimized ones included
 
 ## Install
 
@@ -57,14 +57,18 @@ Hyprland reloads the file when you save it.
 | `Enter` or a click | Switch to that window |
 | `Escape` or a click outside | Close without switching |
 
-Windows on special workspaces (scratchpads) are left out of the list.
+Minimized windows sit in the same most-recently-used order, dimmed and marked
+with a `−`. Picking one brings it back to the workspace you are on and focuses it.
+Windows on other special workspaces (scratchpads) are left out of the list.
 
 ## Good to know
 
 - While the switcher is open it shows live previews of all your windows,
   including ones on other workspaces. Keep that in mind when sharing your screen.
-- Rows wrap when they do not fit the screen; with several dozen windows the
-  card can grow taller than a small screen.
+- The card stays within 80% of the screen's width and 60% of its height. With
+  more windows the previews shrink first, then wrap into two rows; past that the
+  rows scroll with the selection, and a bar on the right shows there are more.
+- The 12 most recent windows get a live preview, the rest show their icon.
 - If you reload the Hyprland config while holding `Alt`, the switcher stays
   open until you press `Enter` or `Escape`.
 
