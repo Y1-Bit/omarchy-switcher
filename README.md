@@ -1,0 +1,86 @@
+# Alt-Tab Live Previews for Omarchy
+
+An Alt+Tab window switcher for the Omarchy shell, the way it works on Windows:
+hold `Alt`, press `Tab`, see a live preview of every window, let go to switch.
+
+![The switcher open over a desktop](preview.png)
+
+![Moving the selection along the row](screenshot-2.png)
+
+- Live previews of the windows themselves, not just icons
+- Most recently used order, left to right; a quick tap flips between your last two windows
+- Follows your Omarchy theme: colors, font and corners, live
+- Windows from every workspace and monitor
+
+## Install
+
+```bash
+omarchy plugin add https://github.com/Y1-Bit/omarchy-switcher.git --enable
+```
+
+The plugin does not touch your keybindings. Add these to
+`~/.config/hypr/bindings.lua` yourself; they replace Omarchy's default
+`Alt+Tab` ("Focus on next window"):
+
+```lua
+-- Alt+Tab window switcher. The pick happens when Alt is released, and only
+-- after a Tab press opened the switcher.
+local switching = false
+local function switcher(method)
+  return function()
+    switching = true
+    hl.exec_cmd("omarchy-shell -q io.github.y1-bit.window-switcher " .. method)
+  end
+end
+o.rebind("ALT + TAB", "Next window (switcher)", switcher("next"))
+o.rebind("ALT + SHIFT + TAB", "Previous window (switcher)", switcher("prev"))
+for _, key in ipairs({ "ALT + Alt_L", "ALT + Alt_R" }) do
+  o.bind(key, "Pick the switcher's window", function()
+    if switching then
+      switching = false
+      hl.exec_cmd("omarchy-shell -q io.github.y1-bit.window-switcher commit")
+    end
+  end, { release = true, transparent = true, ignore_mods = true, non_consuming = true })
+end
+```
+
+Hyprland reloads the file when you save it.
+
+## Use
+
+| Key | Action |
+| --- | --- |
+| `Alt` + `Tab` | Open, then move to the next window |
+| `Alt` + `Shift` + `Tab` | Move to the previous window |
+| Release `Alt` | Switch to the selected window |
+| `Left` / `Right` | Move the selection |
+| `Enter` or a click | Switch to that window |
+| `Escape` or a click outside | Close without switching |
+
+Windows on special workspaces (scratchpads) are left out of the list.
+
+## Good to know
+
+- While the switcher is open it shows live previews of all your windows,
+  including ones on other workspaces. Keep that in mind when sharing your screen.
+- Rows wrap when they do not fit the screen; with several dozen windows the
+  card can grow taller than a small screen.
+- If you reload the Hyprland config while holding `Alt`, the switcher stays
+  open until you press `Enter` or `Escape`.
+
+## Requirements
+
+Omarchy 4.6 or later with Hyprland. No other dependencies.
+
+## Remove
+
+```bash
+omarchy plugin remove io.github.y1-bit.window-switcher
+```
+
+Then delete the block you added to `~/.config/hypr/bindings.lua`; the default
+`Alt+Tab` comes back on its own.
+
+## License
+
+MIT
