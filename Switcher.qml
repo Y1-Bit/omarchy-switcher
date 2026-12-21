@@ -24,9 +24,10 @@ Item {
   // [{ address, title, appId, width, height, toplevel }] most recent first.
   property var windows: []
 
-  // Previews are window contents, so they exist only while the lock service has
-  // just answered "false". Any other answer, or none, counts as locked. The
-  // shell's own sessionLocked is not used: third-party overlays always read false.
+  // Previews are window contents, so they exist only on a short lease that the
+  // lock service renews by answering "false". Any other answer closes at once,
+  // and a missing or late one lets the lease run out. The shell's own
+  // sessionLocked is not used: third-party overlays always read false.
   property bool unlocked: false
   readonly property string shellCommand: Quickshell.env("OMARCHY_PATH") + "/bin/omarchy-shell"
 
@@ -106,19 +107,24 @@ Item {
         }
       })
     } catch (e) { console.warn("switcher: bad hyprctl output", e) }
+    // Nothing to show: close rather than wait behind an empty overlay.
+    if (list.length === 0) { root.close(); return }
     root.windows = list
     root.selectedIndex = root.wrap(root.pendingSteps, list.length)
-    root.unlocked = true
     root.loaded = true
-    // With nothing to show, close rather than hold the keyboard behind an empty overlay.
-    if (root.commitPending || list.length === 0) root.activate()
+    // The answer above predates the list. Ask again before anything is shown,
+    // and give that question the same deadline as every later one.
+    lease.restart()
+    lockCheck.running = true
   }
 
-  // Runs on every lock re-check while open: close on lock, and only switch
-  // windows right after a fresh "unlocked" answer.
+  // Every answer from the lock service while open: anything but "false" closes,
+  // "false" renews the lease, and only then may a pending pick switch windows.
   function lockChecked(text) {
-    if (!root.opened) return
+    if (!root.opened || !root.loaded) return
     if (String(text).trim() !== "false") { root.close(); return }
+    root.unlocked = true
+    lease.restart()
     if (root.commitPending) root.activate()
   }
 
@@ -146,7 +152,9 @@ Item {
     root.commitPending = false
     root.pendingSteps = 0
     root.windows = []
+    lease.stop()
     clients.running = false
+    lockCheck.running = false
   }
 
   Process {
@@ -167,6 +175,14 @@ Item {
     repeat: true
     running: root.opened && root.loaded
     onTriggered: lockCheck.running = true
+  }
+
+  // How long one "unlocked" answer is good for. A stalled or failed question
+  // never renews it, so the switcher closes instead of trusting an old answer.
+  Timer {
+    id: lease
+    interval: 750
+    onTriggered: root.close()
   }
 
   // If the window list never arrives, give the keyboard back instead of waiting forever.
