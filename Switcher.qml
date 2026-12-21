@@ -425,7 +425,16 @@ Item {
                   readonly property real fit: Math.min(parent.width / cell.modelData.width, parent.height / cell.modelData.height)
                   width: Math.round(cell.modelData.width * fit)
                   height: Math.round(cell.modelData.height * fit)
-                  captureSource: root.opened && root.unlocked && cell.live && cell.modelData.toplevel ? cell.modelData.toplevel.wayland : null
+                  captureSource: root.opened && root.unlocked && cell.live && !retrying && cell.modelData.toplevel ? cell.modelData.toplevel.wayland : null
+                  // Hyprland fails a frame whose window changed size since it was announced, as in any
+                  // open or tiling animation, and the view then stays empty. Setting the source again restarts it.
+                  property bool retrying: false
+                  Timer {
+                    interval: 250
+                    repeat: true
+                    running: view.captureSource !== null && !view.hasContent
+                    onTriggered: { view.retrying = true; view.retrying = false }
+                  }
                   live: true
                   paintCursor: false
                   visible: cell.live
