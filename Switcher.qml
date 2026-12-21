@@ -32,6 +32,8 @@ Item {
   readonly property string shellCommand: Quickshell.env("OMARCHY_PATH") + "/bin/omarchy-shell"
 
   readonly property int previewHeight: Style.space(220)
+  // Bounds GPU memory: windows past this many (in recency order) show their icon, not a live capture.
+  readonly property int maxPreviews: 12
   readonly property int headerHeight: Style.space(24)
   readonly property int cellPadding: Style.space(8)
   readonly property var borderSpec: Border.surfaceSpec("menu", "border", Commons.Color.menu.border, Math.max(1, Style.space(2)))
@@ -262,6 +264,7 @@ Item {
             required property var modelData
 
             readonly property bool selected: index === root.selectedIndex
+            readonly property bool live: index < root.maxPreviews
             readonly property int previewWidth: root.previewWidthFor(modelData)
 
             width: previewWidth + root.cellPadding * 2
@@ -315,15 +318,28 @@ Item {
                 readonly property real fit: Math.min(parent.width / cell.modelData.width, parent.height / cell.modelData.height)
                 width: Math.round(cell.modelData.width * fit)
                 height: Math.round(cell.modelData.height * fit)
-                captureSource: root.opened && root.unlocked && cell.modelData.toplevel ? cell.modelData.toplevel.wayland : null
+                captureSource: root.opened && root.unlocked && cell.live && cell.modelData.toplevel ? cell.modelData.toplevel.wayland : null
                 live: true
                 paintCursor: false
+                visible: cell.live
                 // Downscaling a full-size window in one bilinear step drops pixels; mipmaps keep small text legible.
-                layer.enabled: true
+                // The texture is capped at three times the tile, never the full window.
+                layer.enabled: cell.live
                 layer.mipmap: true
                 layer.smooth: true
-                layer.textureSize: Qt.size(cell.modelData.width, cell.modelData.height)
+                layer.textureSize: Qt.size(Math.min(cell.modelData.width, width * 3), Math.min(cell.modelData.height, height * 3))
               }
+            }
+
+            Image {
+              visible: !cell.live
+              anchors.centerIn: view.parent
+              width: Style.space(64)
+              height: width
+              sourceSize.width: width
+              sourceSize.height: height
+              source: cell.live ? "" : root.iconFor(cell.modelData.appId)
+              asynchronous: true
             }
 
             MouseArea {
