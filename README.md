@@ -34,7 +34,7 @@ local function switcher(method)
 end
 o.rebind("ALT + TAB", "Next window (switcher)", switcher("next"))
 o.rebind("ALT + SHIFT + TAB", "Previous window (switcher)", switcher("prev"))
-for _, key in ipairs({ "ALT + Alt_L", "ALT + Alt_R" }) do
+for _, key in ipairs({ "ALT + code:64", "ALT + code:108" }) do
   o.bind(key, "Pick the switcher's window", function()
     if switching then
       switching = false
@@ -44,7 +44,9 @@ for _, key in ipairs({ "ALT + Alt_L", "ALT + Alt_R" }) do
 end
 ```
 
-Hyprland reloads the file when you save it.
+Hyprland reloads the file when you save it. The last two binds name left and
+right `Alt` by keycode because a release bind on `Alt_L` or `Alt_R` does not
+fire while `Tab` is still held.
 
 ## Use
 
@@ -71,6 +73,7 @@ Windows on other special workspaces (scratchpads) are left out of the list.
 - The 12 most recent windows get a live preview, the rest show their icon.
 - If you reload the Hyprland config while holding `Alt`, the switcher stays
   open until you press `Enter` or `Escape`.
+- `Alt` + `Shift` + `Tab` conflicts with the `grp:alt_shift_toggle` keyboard layout shortcut.
 
 ## Requirements
 
