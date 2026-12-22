@@ -93,6 +93,12 @@ Item {
     return count > 0 ? ((index % count) + count) % count : 0
   }
 
+  // Pure: where the steps taken so far land. The first window is the focused one
+  // and is stepped over, unless nothing has focus, as on an empty workspace.
+  function startIndex(steps, count, focused) {
+    return root.wrap(steps > 0 && !focused ? steps - 1 : steps, count)
+  }
+
   function toplevelFor(address) {
     var bare = String(address).replace(/^0x/, "")
     var values = Hyprland.toplevels.values
@@ -126,12 +132,14 @@ Item {
   function load(text) {
     // A reply that arrives after closing belongs to a finished session.
     if (!root.opened) return
-    // First line is the lock service's answer, the rest is the window list.
+    // First line is the lock service's answer, then the focused window ("{}" for
+    // none) and the window list, which hyprctl --batch parts with blank lines.
     var split = String(text).indexOf("\n")
     if (split < 0 || text.slice(0, split).trim() !== "false") { root.close(); return }
+    var replies = text.slice(split + 1).split("\n\n\n")
     var list = []
     try {
-      list = root.ordered(JSON.parse(text.slice(split + 1))).map(function(c) {
+      list = root.ordered(JSON.parse(replies[1])).map(function(c) {
         return {
           address: String(c.address),
           title: String(c.title || c.class || ""),
@@ -146,7 +154,7 @@ Item {
     // Nothing to show: close rather than wait behind an empty overlay.
     if (list.length === 0) { root.close(); return }
     root.windows = list
-    root.selectedIndex = root.wrap(root.pendingSteps, list.length)
+    root.selectedIndex = root.startIndex(root.pendingSteps, list.length, replies[0].trim() !== "{}")
     root.loaded = true
     // The answer above predates the list. Ask again before anything is shown,
     // and give that question the same deadline as every later one.
@@ -222,7 +230,7 @@ Item {
 
   Process {
     id: clients
-    command: ["sh", "-c", "\"$1\" lock isLocked && hyprctl clients -j", "sh", root.shellCommand]
+    command: ["sh", "-c", "\"$1\" lock isLocked && hyprctl --batch \"j/activewindow ; j/clients\"", "sh", root.shellCommand]
     stdout: StdioCollector { onStreamFinished: root.load(text) }
   }
 
@@ -274,6 +282,8 @@ Item {
     ])
     console.assert(o.map(function(c) { return c.address }).join() === "a,b,m", "switcher: ordering")
     console.assert(root.wrap(-1, 3) === 2 && root.wrap(3, 3) === 0 && root.wrap(1, 0) === 0, "switcher: wrap")
+    console.assert(root.startIndex(1, 3, true) === 1 && root.startIndex(-1, 3, true) === 2 && root.startIndex(1, 1, true) === 0
+      && root.startIndex(1, 3, false) === 0 && root.startIndex(2, 3, false) === 1 && root.startIndex(-1, 3, false) === 2, "switcher: start index")
 
     var many = [], low = root.minPreviewHeight, cell = root.cellHeightFor(low)
     for (var i = 0; i < 40; i++) many.push({ width: 1600, height: 900 })
