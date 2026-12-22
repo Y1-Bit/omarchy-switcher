@@ -1,13 +1,19 @@
 # Alt-Tab Live Previews for Omarchy
 
 An Alt+Tab window switcher for the Omarchy shell, the way it works on Windows:
-hold `Alt`, press `Tab`, see a live preview of every window, let go to switch.
+hold `Alt`, press `Tab`, see live previews of your windows, let go to switch.
 
-![The switcher open over a desktop](preview.png)
+It works the same in Omarchy's floating and tiling window modes.
 
-![Moving the selection along the row](screenshot-2.png)
+![Screen recording: Alt+Tab among overlapping floating windows, first in one row, then in two; a minimized window is picked and comes back](demo-floating.webp)
 
-- Live previews of the windows themselves, not just icons
+*Floating windows: a quick tap, holding `Alt` to choose, many windows in two rows, bringing back a minimized one.*
+
+![Screen recording: the same steps with tiled windows spread over several workspaces](demo-tiling.webp)
+
+*The same steps with tiled windows on several workspaces.*
+
+- Live previews of your 12 most recent windows, icons for the rest
 - Most recently used order, left to right; a quick tap flips between your last two windows
 - Follows your Omarchy theme: colors, font and corners, live
 - Windows from every workspace and monitor, minimized ones included
@@ -53,27 +59,31 @@ fire while `Tab` is still held.
 | Key | Action |
 | --- | --- |
 | `Alt` + `Tab` | Open, then move to the next window |
-| `Alt` + `Shift` + `Tab` | Move to the previous window |
+| `Alt` + `Shift` + `Tab` | Open, then move to the previous window |
 | Release `Alt` | Switch to the selected window |
 | `Left` / `Right` | Move the selection |
 | `Enter` or a click | Switch to that window |
 | `Escape` or a click outside | Close without switching |
 
 Minimized windows sit in the same most-recently-used order, dimmed under a round
-badge with a minimize sign. Picking one brings it back to the workspace you are on and focuses it.
-Windows on other special workspaces (scratchpads) are left out of the list.
+badge with a minimize sign. Picking one brings it back to the workspace you are
+on and focuses it. Windows on other special workspaces (scratchpads) are left out
+of the list.
 
 ## Good to know
 
-- While the switcher is open it shows live previews of all your windows,
-  including ones on other workspaces. Keep that in mind when sharing your screen.
+- While the switcher is open it shows what is in your other windows, including
+  ones on other workspaces and minimized ones. Keep that in mind when sharing
+  your screen.
 - The card stays within 80% of the screen's width and 60% of its height. With
   more windows the previews shrink first, then wrap into two rows; past that the
   rows scroll with the selection, and a bar on the right shows there are more.
-- The 12 most recent windows get a live preview, the rest show their icon.
+- When no window has focus, as on an empty workspace, the first `Tab` lands on
+  the most recent window instead of the one after it.
 - If you reload the Hyprland config while holding `Alt`, the switcher stays
   open until you press `Enter` or `Escape`.
-- `Alt` + `Shift` + `Tab` conflicts with the `grp:alt_shift_toggle` keyboard layout shortcut.
+- `Alt` + `Shift` + `Tab` conflicts with the `grp:alt_shift_toggle` keyboard
+  layout shortcut.
 
 ## Requirements
 
