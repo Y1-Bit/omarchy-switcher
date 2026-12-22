@@ -383,8 +383,8 @@ Item {
                 textFormat: Text.PlainText
                 anchors.left: icon.right
                 anchors.leftMargin: Style.space(6)
-                anchors.right: badge.left
-                anchors.rightMargin: cell.modelData.minimized ? Style.space(6) : 0
+                anchors.right: parent.right
+                anchors.rightMargin: root.cellPadding
                 anchors.verticalCenter: icon.verticalCenter
                 text: cell.modelData.title
                 color: cell.selected ? Commons.Color.menu.selectedText : Commons.Color.menu.text
@@ -393,27 +393,13 @@ Item {
                 elide: Text.ElideRight
               }
 
-              // Marks a minimized window, together with the dimmed preview.
-              Text {
-                id: badge
-                textFormat: Text.PlainText
-                anchors.right: parent.right
-                anchors.rightMargin: root.cellPadding
-                anchors.verticalCenter: icon.verticalCenter
-                text: cell.modelData.minimized ? "−" : ""
-                color: cell.selected ? Commons.Color.menu.selectedText : Commons.Color.menu.text
-                font.family: Style.font.menuFamily
-                font.pixelSize: Style.font.title
-                font.bold: true
-              }
-
               // Letterbox box: the live capture keeps the window's own aspect.
               Item {
                 x: root.cellPadding
                 y: cell.headerHeight + root.cellPadding * 2
                 width: cell.previewWidth
                 height: cell.previewHeight
-                opacity: cell.modelData.minimized ? 0.5 : 1
+                opacity: cell.modelData.minimized ? 0.65 : 1
                 // The capture writes its own alpha; a layer keeps it from punching through the card.
                 layer.enabled: true
 
@@ -458,6 +444,28 @@ Item {
                 sourceSize.height: height
                 source: !cell.showIcon ? "" : root.iconFor(cell.modelData.appId)
                 asynchronous: true
+              }
+
+              // Marks a minimized window: the title bar's minimize sign, at full strength over the dimmed
+              // preview, or on the corner of the icon where there is no preview.
+              Rectangle {
+                visible: cell.modelData.minimized
+                anchors.centerIn: view.parent
+                anchors.horizontalCenterOffset: cell.showIcon ? Style.space(28) : 0
+                anchors.verticalCenterOffset: anchors.horizontalCenterOffset
+                width: cell.showIcon ? Style.space(40) : Math.round(cell.previewHeight * 0.4)
+                height: width
+                radius: width / 2
+                color: Commons.Color.menu.text
+                border.width: Math.max(1, Style.space(2))
+                border.color: Commons.Color.menu.background
+
+                Rectangle {
+                  anchors.centerIn: parent
+                  width: Math.round(parent.width * 0.5)
+                  height: Math.round(parent.width * 0.12)
+                  color: Commons.Color.menu.background
+                }
               }
 
               MouseArea {

@@ -59,8 +59,8 @@ fire while `Tab` is still held.
 | `Enter` or a click | Switch to that window |
 | `Escape` or a click outside | Close without switching |
 
-Minimized windows sit in the same most-recently-used order, dimmed and marked
-with a `−`. Picking one brings it back to the workspace you are on and focuses it.
+Minimized windows sit in the same most-recently-used order, dimmed under a round
+badge with a minimize sign. Picking one brings it back to the workspace you are on and focuses it.
 Windows on other special workspaces (scratchpads) are left out of the list.
 
 ## Good to know
